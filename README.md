@@ -1,5 +1,5 @@
 # ESPHome TV Backlight and Bluetooth Proxy
-This repository contains the code, bill of materials and wiring schematic for an ESP32-C3 Super Mini that reads a TV power signal via USB, controls an LED strip mounted to the back of the TV set and also enables Bluetooth proxy functionality. Several effects for the LED strip are also included.
+This repository contains the code, bill of materials and wiring schematic for an ESP32-C3 Super Mini that reads a TV power signal via USB, controls a 24V LED strip mounted to the back of the TV set and also enables Bluetooth proxy functionality. Several effects for the LED strip are also included.
 
 ## Features
 
