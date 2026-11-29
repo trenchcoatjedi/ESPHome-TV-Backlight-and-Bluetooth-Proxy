@@ -1,1 +1,509 @@
+esphome:
+  name: tv-light
+  friendly_name: TV Backlight and Bluetooth Proxy
+
+esp32:
+  board: esp32-c3-devkitm-1 
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_BT_BLE_42_FEATURES_SUPPORTED: y
+      CONFIG_BT_BLE_50_FEATURES_SUPPORTED: y     
+      CONFIG_ESP_TASK_WDT_TIMEOUT_S: "10"  
+
+api:
+
+ota:
+  - platform: esphome
+
+preferences:
+  flash_write_interval: 24h   
+  
+logger:
+  level: DEBUG
+  
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  fast_connect: true
+  output_power: 8.5dB
+  power_save_mode: NONE
+   
+bluetooth_proxy:
+
+binary_sensor:
+  - platform: gpio
+    name: TV Power
+    id: tv_power
+    device_class: power
+    icon: mdi:television
+    pin:
+      number: GPIO10
+      mode:
+        input: true
+        pullup: false
+        pulldown: false
+    filters:
+      - delayed_on: 50ms
+      - delayed_off: 50ms
+    on_state:
+      then:
+        - if:
+            condition:
+              binary_sensor.is_on: tv_power
+            then:
+              - light.control:
+                  id: rgb_light
+                  blue: 100%
+                  brightness: 100%
+                  green: 100%
+                  red: 100%
+                  state: ON
+            else:
+              - light.turn_off: rgb_light
+        
+output:
+  - platform: ledc
+    pin: 0
+    id: green
+#   max_power: 50%       # optional filter to correct colors as necessary 
+  - platform: ledc
+    pin: 1
+    id: red 
+#   max_power: 50%       # optional filter to correct colors as necessary     
+  - platform: ledc
+    pin: 3
+    id: blue  
+#   max_power: 50%       # optional filter to correct colors as necessary 
+    
+light:
+  - platform: rgb
+    id: rgb_light
+    blue: blue
+    green: green
+    red: red
+    name: TV Backlight
+    restore_mode: RESTORE_DEFAULT_OFF
+    effects:
+      - lambda:
+          name: "Christmas"
+          update_interval: 2500ms
+          lambda: |-
+           static bool green = false;
+  
+           if (initial_run) {
+            green = false;
+           } else {
+            green = !green;
+           }
+  
+           auto call = id(rgb_light).turn_on();
+           call.set_transition_length(2500);
+           if (green) {
+             call.set_rgb(0.0, 1.0, 0.0);
+           } else {
+            call.set_rgb(1.0, 0.0, 0.0);
+           }
+           call.perform();
+      - lambda:
+          name: "Fireplace"
+          update_interval: 50ms
+          lambda: |-
+            static uint32_t next_change = 0;
+            static uint32_t rng_state = 123456789;
+            static float brightness = 0.7f;
+
+            if (initial_run) {
+              rng_state = millis() + 123456789;
+              if (rng_state == 0) rng_state = 1;
+              brightness = 0.7f;
+              next_change = millis();
+            }
+
+            if ((int32_t)(millis() - next_change) >= 0) {
+              // Generate a pseudo-random value.
+              rng_state ^= rng_state << 13;
+              rng_state ^= rng_state >> 17;
+              rng_state ^= rng_state << 5;
+
+              // Brightness from 0.35 to 1.00.
+              brightness = (35 + (rng_state % 66)) / 100.0f;
+
+              // Generate a new value for the next interval: 500–1200 ms.
+              rng_state ^= rng_state << 13;
+              rng_state ^= rng_state >> 17;
+              rng_state ^= rng_state << 5;
+              next_change = millis() + 500 + (rng_state % 701);
+
+              auto call = it.turn_on();
+              call.set_transition_length(250);
+              call.set_rgb(brightness, brightness * 0.35f, 0.0f);
+              call.perform();
+            }
+      - lambda:
+          name: "Rainbow"
+          update_interval: 50ms
+          lambda: |-
+            static const float colors[7][3] = {
+              {1.0f, 0.0f, 0.0f},  // Red
+              {1.0f, 0.5f, 0.0f},  // Orange
+              {1.0f, 1.0f, 0.0f},  // Yellow
+              {0.0f, 1.0f, 0.0f},  // Green
+              {0.0f, 0.0f, 1.0f},  // Blue
+              {0.29f, 0.0f, 0.51f},// Indigo
+              {0.56f, 0.0f, 1.0f}  // Violet
+            };
+
+            static int index = 0;
+            static int phase = 0;  // 0 = hold; 1 = transition
+            static uint32_t phase_start = 0;
+
+            if (initial_run) {
+              index = 0;
+              phase = 0;
+              phase_start = millis();
+
+              auto call = it.turn_on();
+              call.set_transition_length(0);
+              call.set_rgb(colors[index][0], colors[index][1], colors[index][2]);
+              call.perform();
+            } else {
+              uint32_t elapsed = millis() - phase_start;
+
+              if (phase == 0 && elapsed >= 1500) {
+                index = (index + 1) % 7;
+                phase = 1;
+                phase_start = millis();
+
+                auto call = it.turn_on();
+                call.set_transition_length(500);
+                call.set_rgb(colors[index][0], colors[index][1], colors[index][2]);
+                call.perform();
+              } else if (phase == 1 && elapsed >= 500) {
+                phase = 0;
+                phase_start = millis();
+              }
+            }
+      - lambda:
+          name: "Code Red"
+          update_interval: 50ms
+          lambda: |-
+            static bool red_on = false;
+            static uint32_t last_switch = 0;
+
+            if (initial_run) {
+              red_on = false;
+              last_switch = millis();
+            }
+
+            if ((uint32_t)(millis() - last_switch) >= 1000) {
+              red_on = !red_on;
+              last_switch = millis();
+
+              auto call = it.turn_on();
+              call.set_transition_length(0);
+
+              if (red_on) {
+                call.set_brightness(1.0f);
+                call.set_rgb(1.0f, 0.0f, 0.0f);
+              } else {
+                call.set_state(false);
+              }
+
+              call.perform();
+            }
+      - lambda:
+          name: "Flash"
+          update_interval: 50ms
+          lambda: |-
+            static bool white_on = false;
+            static uint32_t last_switch = 0;
+
+            if (initial_run) {
+              white_on = false;
+              last_switch = millis();
+            }
+
+            if ((uint32_t)(millis() - last_switch) >= 1000) {
+              white_on = !white_on;
+              last_switch = millis();
+
+              auto call = it.turn_on();
+              call.set_transition_length(0);
+
+              if (white_on) {
+                call.set_brightness(1.0f);
+                call.set_rgb(1.0f, 1.0f, 1.0f);
+              } else {
+                call.set_state(false);
+              }
+
+              call.perform();
+            }
+      - lambda:
+          name: "July 4"
+          update_interval: 20ms
+          lambda: |-
+            static const float colors[3][3] = {
+              {1.0f, 0.0f, 0.0f},  // Red
+              {1.0f, 1.0f, 1.0f},  // White
+              {0.0f, 0.0f, 1.0f}   // Blue
+            };
+
+            static uint32_t start_time = 0;
+
+            if (initial_run) {
+              start_time = millis();
+            }
+
+            // Each color transition lasts 2.5 seconds.
+            uint32_t elapsed = millis() - start_time;
+            float position = (elapsed % 7500) / 2500.0f;
+            int from = (int)position;
+            int to = (from + 1) % 3;
+            float t = position - from;
+
+            float red   = colors[from][0] + (colors[to][0] - colors[from][0]) * t;
+            float green = colors[from][1] + (colors[to][1] - colors[from][1]) * t;
+            float blue  = colors[from][2] + (colors[to][2] - colors[from][2]) * t;
+
+            auto call = it.turn_on();
+            call.set_transition_length(0);
+            call.set_brightness(1.0f);
+            call.set_rgb(red, green, blue);
+            call.perform();
+      - lambda:
+          name: "Easter"
+          update_interval: 20ms
+          lambda: |-
+            static const float colors[4][3] = {
+              {0.55f, 1.0f, 1.0f},  // Light cyan
+              {0.75f, 0.55f, 1.0f},// Light purple
+              {1.0f, 0.60f, 0.75f},// Light pink
+              {1.0f, 1.0f, 0.0f}   // Yellow
+            };
+
+            static uint32_t start_time = 0;
+
+            if (initial_run) {
+              start_time = millis();
+            }
+
+            // Each color transition lasts 2.5 seconds.
+            uint32_t elapsed = millis() - start_time;
+            float position = (elapsed % 10000) / 2500.0f;
+            int from = (int)position;
+            int to = (from + 1) % 4;
+            float t = position - from;
+
+            float red   = colors[from][0] + (colors[to][0] - colors[from][0]) * t;
+            float green = colors[from][1] + (colors[to][1] - colors[from][1]) * t;
+            float blue  = colors[from][2] + (colors[to][2] - colors[from][2]) * t;
+
+            auto call = it.turn_on();
+            call.set_transition_length(0);
+            call.set_brightness(1.0f);
+            call.set_rgb(red, green, blue);
+            call.perform();    
+      - lambda:
+          name: "Random Vivid"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 1, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = 0.25f + (rnd() % 76) / 100.0f;
+              float g = 0.25f + (rnd() % 76) / 100.0f;
+              float b = 0.25f + (rnd() % 76) / 100.0f;
+              float br = 0.45f + (rnd() % 56) / 100.0f;
+              uint32_t fade = 300 + rnd() % 1201;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 300 + rnd() % 1201;
+            }
+    
+      - lambda:
+          name: "Random Pastels"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 2, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = 0.55f + (rnd() % 46) / 100.0f;
+              float g = 0.55f + (rnd() % 46) / 100.0f;
+              float b = 0.55f + (rnd() % 46) / 100.0f;
+              float br = 0.25f + (rnd() % 46) / 100.0f;
+              uint32_t fade = 900 + rnd() % 1801;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 500 + rnd() % 1501;
+            }
+    
+      - lambda:
+          name: "Random Warm"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 3, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = 0.75f + (rnd() % 26) / 100.0f;
+              float g = 0.10f + (rnd() % 61) / 100.0f;
+              float b = (rnd() % 16) / 100.0f;
+              float br = 0.35f + (rnd() % 56) / 100.0f;
+              uint32_t fade = 500 + rnd() % 1501;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 400 + rnd() % 1201;
+            }
+    
+      - lambda:
+          name: "Random Cool"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 4, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = (rnd() % 31) / 100.0f;
+              float g = 0.20f + (rnd() % 51) / 100.0f;
+              float b = 0.65f + (rnd() % 36) / 100.0f;
+              float br = 0.40f + (rnd() % 51) / 100.0f;
+              uint32_t fade = 700 + rnd() % 1801;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 300 + rnd() % 1001;
+            }
+    
+      - lambda:
+          name: "Random Jewel Tones"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 5, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = 0.15f + (rnd() % 66) / 100.0f;
+              float g = 0.15f + (rnd() % 66) / 100.0f;
+              float b = 0.15f + (rnd() % 66) / 100.0f;
+              float br = 0.65f + (rnd() % 36) / 100.0f;
+              uint32_t fade = 1200 + rnd() % 1801;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 700 + rnd() % 1801;
+            }
+    
+      - lambda:
+          name: "Random Neon"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 6, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              uint8_t pick = rnd() % 6;
+              float r = (pick == 0 || pick == 3 || pick == 4) ? 1.0f : 0.05f;
+              float g = (pick == 1 || pick == 3 || pick == 5) ? 1.0f : 0.05f;
+              float b = (pick == 2 || pick == 4 || pick == 5) ? 1.0f : 0.05f;
+              float br = 0.75f + (rnd() % 26) / 100.0f;
+              uint32_t fade = 150 + rnd() % 651;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 200 + rnd() % 601;
+            }
+    
+      - lambda:
+          name: "Random Candle Colors"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 7, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = 0.85f + (rnd() % 16) / 100.0f;
+              float g = 0.15f + (rnd() % 46) / 100.0f;
+              float b = (rnd() % 8) / 100.0f;
+              float br = 0.18f + (rnd() % 38) / 100.0f;
+              uint32_t fade = 100 + rnd() % 501;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 100 + rnd() % 501;
+            }
+    
+      - lambda:
+          name: "Random Slow Fade"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 8, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = 0.20f + (rnd() % 71) / 100.0f;
+              float g = 0.20f + (rnd() % 71) / 100.0f;
+              float b = 0.20f + (rnd() % 71) / 100.0f;
+              float br = 0.30f + (rnd() % 51) / 100.0f;
+              uint32_t fade = 3000 + rnd() % 4001;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 1000 + rnd() % 3001;
+            }
+    
+      - lambda:
+          name: "Random Quick Fade"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 9, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = (rnd() % 101) / 100.0f;
+              float g = (rnd() % 101) / 100.0f;
+              float b = (rnd() % 101) / 100.0f;
+              float br = 0.15f + (rnd() % 86) / 100.0f;
+              uint32_t fade = 100 + rnd() % 401;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 100 + rnd() % 501;
+            }
+    
+      - lambda:
+          name: "Random Dreamy"
+          update_interval: 100ms
+          lambda: |-
+            static uint32_t s = 10, due = 0;
+            if (initial_run) { s ^= millis(); due = 0; }
+            if ((int32_t)(millis() - due) >= 0) {
+              auto rnd = [&]() -> uint32_t {
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s;
+              };
+              float r = 0.45f + (rnd() % 56) / 100.0f;
+              float g = 0.35f + (rnd() % 56) / 100.0f;
+              float b = 0.50f + (rnd() % 51) / 100.0f;
+              float br = 0.20f + (rnd() % 51) / 100.0f;
+              uint32_t fade = 1800 + rnd() % 3201;
+              auto c = it.turn_on(); c.set_rgb(r, g, b); c.set_brightness(br);
+              c.set_transition_length(fade); c.perform();
+              due = millis() + fade + 800 + rnd() % 2201;
+            }
 
